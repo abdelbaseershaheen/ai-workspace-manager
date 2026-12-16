@@ -142,3 +142,66 @@ def test_settings_hook_buttons_install_and_remove_with_confirmation(env, qapp, m
     assert "up to date" in dlg.hooks_label.text()
     dlg._run_hooks_action(w.hooks_action, "uninstall")
     assert not hooks_config.status()["installed_events"]
+
+
+def test_second_launch_activates_the_running_instance(qapp):
+    """Real shape: the running app (this process) serves; a second launch (another process) asks."""
+    import subprocess
+    import sys
+    import time
+    import uuid
+
+    from aiwm.ui.single_instance import ActivationServer
+    name = "aiwm-test-" + uuid.uuid4().hex[:8]
+    client = ("import sys; from PySide6.QtCore import QCoreApplication; app = QCoreApplication([]); "
+              "from aiwm.ui.single_instance import notify_running_instance; "
+              f"sys.exit(0 if notify_running_instance({name!r}) else 3)")
+    env = {**os.environ, "PYTHONPATH": "src"}
+
+    def ask() -> subprocess.Popen:
+        return subprocess.Popen([sys.executable, "-c", client], env=env)
+
+    nobody = ask()                                          # nobody listening: caller falls back
+    assert nobody.wait(30) == 3
+    server = ActivationServer(name)
+    hits = []
+    server.activate.connect(lambda: hits.append(1))
+    proc = ask()
+    deadline = time.time() + 30
+    while (proc.poll() is None or not hits) and time.time() < deadline:
+        qapp.processEvents()
+        time.sleep(0.01)
+    server.close()
+    assert proc.returncode == 0 and hits == [1]
+
+
+def test_activation_name_differs_per_data_folder(monkeypatch, tmp_path):
+    from aiwm.ui.single_instance import server_name
+    monkeypatch.setenv("AIWM_HOME", str(tmp_path / "a"))
+    a = server_name()
+    monkeypatch.setenv("AIWM_HOME", str(tmp_path / "b"))
+    assert server_name() != a
+
+
+def test_closing_the_window_hides_to_tray_and_says_so_once(env, qapp, monkeypatch):
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QSystemTrayIcon
+
+    from aiwm.paths import db_path
+    from aiwm.persistence.db import open_db
+    from aiwm.ui.app import App, MainWindow
+    conn = open_db(db_path())
+    w = MainWindow(conn, "test-close")
+    monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
+    emitted = []
+    w.hidden_to_tray.connect(lambda: emitted.append(1))
+    w.show()
+    w.close()
+    assert emitted == [1] and not w.isVisible()             # closed = hidden, app keeps running
+
+    messages = []
+    fake = SimpleNamespace(conn=conn, tray=SimpleNamespace(showMessage=lambda *a: messages.append(a[0])))
+    App._on_hidden_to_tray(fake)
+    App._on_hidden_to_tray(fake)
+    assert messages == ["AI Workspace Manager is still running"]   # once, persisted

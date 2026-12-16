@@ -17,6 +17,7 @@ DEFAULTS: dict[str, Any] = {
     "confirm_restore": True,     # confirm before opening more than one tab
     "theme": "system",           # system | light | dark
     "terminal": "wt",            # wt | console
+    "close_hint_shown": False,   # the "still running in the tray" notice was shown once
 }
 _CHOICES = {"startup_restore": {"off", "ask", "interrupted", "all"}, "theme": {"system", "light", "dark"}, "terminal": {"wt", "console"}}
 _RANGES = {"heartbeat_s": (5, 300)}

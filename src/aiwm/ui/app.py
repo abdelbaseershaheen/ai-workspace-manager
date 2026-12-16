@@ -41,6 +41,7 @@ from ..services.instance import AlreadyRunning, InstanceLock, register_instance,
 from ..services.project_info import ProjectInfo, collect_project_info
 from ..services.reconcile import reconcile
 from .dialogs import SettingsDialog
+from .single_instance import ActivationServer, notify_running_instance
 from .flow_layout import FlowLayout
 from .widgets import (NEUTRAL, SERIES_BLUE, STATUS_CRITICAL, STATUS_GOOD, STATUS_WARNING, BarChart, NavRail, SectionHeading, StatCard)
 from .project_panel import render_project_html
@@ -761,6 +762,7 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------------- settings
     settings_changed = Signal()
+    hidden_to_tray = Signal()  # the window was closed but the app keeps running in the tray
 
     def open_settings(self) -> None:
         dlg = SettingsDialog(S.all_settings(self.conn), startup.status() is not None, hooks_config.status(), self,
@@ -809,6 +811,7 @@ class MainWindow(QMainWindow):
         if not self.quitting and QSystemTrayIcon.isSystemTrayAvailable():
             ev.ignore()
             self.hide()
+            self.hidden_to_tray.emit()
         else:
             ev.accept()
 
@@ -830,6 +833,7 @@ class App(QObject):
         self.iid, _, self.crashed = register_instance(self.conn)
         self.win = MainWindow(self.conn, self.iid)
         self.win.settings_changed.connect(self.on_settings_changed)
+        self.win.hidden_to_tray.connect(self._on_hidden_to_tray)
         self._last_notify = 0.0
         self._notify_target: str | None = None
         self._known_project_paths: set[str] | None = None  # None until the first tick sets the baseline
@@ -886,6 +890,15 @@ class App(QObject):
         self.win.showNormal()
         self.win.raise_()
         self.win.activateWindow()
+
+    def _on_hidden_to_tray(self) -> None:
+        """Closing the window does not quit. Say so once, so the user is not surprised later."""
+        if S.get(self.conn, "close_hint_shown"):
+            return
+        self.tray.showMessage("AI Workspace Manager is still running",
+                              "Monitoring continues in the system tray. To stop it, right-click the tray icon and choose Quit.",
+                              QSystemTrayIcon.Information, 10000)
+        S.set_value(self.conn, "close_hint_shown", True)
 
     def show_recovery(self) -> None:
         self.win.tabs.setCurrentIndex(self.win.recovery_tab)
@@ -1004,10 +1017,20 @@ def main(argv: list[str] | None = None) -> int:
         try:
             lock = InstanceLock(paths.aiwm_home() / "manager.lock")
         except AlreadyRunning:
-            if "--minimized" not in argv:
-                QMessageBox.information(None, "AI Workspace Manager", "AI Workspace Manager is already running (see the system tray).")
+            if "--minimized" in argv:  # started with Windows while already running: nothing to do
+                return 0
+            if notify_running_instance():  # the running copy brings its window to the front
+                return 0
+            QMessageBox.information(None, "AI Workspace Manager",  # an older running version without activation
+                                    "AI Workspace Manager is already running.\n\nOpen it from its tray icon "
+                                    "(click ^ at the bottom right of the taskbar if you don't see it).")
             return 1
         app = App(qapp, start_hidden="--minimized" in argv)
+        try:
+            activation = ActivationServer()
+            activation.activate.connect(app.show)
+        except OSError:
+            log_ui("activation server unavailable: " + traceback.format_exc())
         log_ui(f"started pid={os.getpid()} instance={app.iid}")
         rc = qapp.exec()
         lock.release()
