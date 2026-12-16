@@ -1,5 +1,10 @@
 # AI Workspace Manager
 
+[![CI](https://github.com/abdelbaseershaheen/ai-workspace-manager/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abdelbaseershaheen/ai-workspace-manager/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/abdelbaseershaheen/ai-workspace-manager)](https://github.com/abdelbaseershaheen/ai-workspace-manager/releases/latest)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6.svg)
+
 **Persistent, recoverable Claude Code sessions on Windows.**
 
 If you run many Claude Code sessions across many projects, a reboot, crash, or Windows update
