@@ -211,6 +211,13 @@ def checked_keys(table: QTableWidget) -> list:
             if table.item(r, 0) is not None and table.item(r, 0).checkState() == Qt.Checked]
 
 
+def _wrapping_label(text: str) -> QLabel:
+    """A label that wraps, so long explanatory text never sets the window's minimum width."""
+    lab = QLabel(text)
+    lab.setWordWrap(True)
+    return lab
+
+
 def _button(label: str, fn, tip: str | None = None) -> QPushButton:
     b = QPushButton(label)
     b.clicked.connect(fn)
@@ -345,7 +352,7 @@ class MainWindow(QMainWindow):
     def _build_recovery(self) -> None:
         w = QWidget()
         v = QVBoxLayout(w)
-        v.addWidget(QLabel("<b>Conversations needing attention</b> — restoring re-opens the exact conversation in its original "
+        v.addWidget(_wrapping_label("<b>Conversations needing attention</b> — restoring re-opens the exact conversation in its original "
                            "folder. Interrupted commands are never re-run; restoring never approves new actions."))
         self.recovery = _table(["", "Project", "Session", "Title", "How it ended", "Last seen", "Activity at loss", "Unverified ops", "Evidence"])
         self.recovery.setAccessibleName("Conversations needing attention")
@@ -355,7 +362,7 @@ class MainWindow(QMainWindow):
         rb.addWidget(_button("Restore previous workspace", self.restore_previous))
         rb.addWidget(_button("Dismiss checked", self._dismiss_checked, "No recovery needed (kept in history)"))
         v.addLayout(rb)
-        v.addWidget(QLabel("<b>Operations with unknown outcome</b> — started, but no completion was recorded. "
+        v.addWidget(_wrapping_label("<b>Operations with unknown outcome</b> — started, but no completion was recorded. "
                            "Check them before repeating anything."))
         self.ops = _table(["Project", "Session", "Tool", "Command / file", "Started", "Side-effect risk"])
         self.ops.setAccessibleName("Operations with unknown outcome")

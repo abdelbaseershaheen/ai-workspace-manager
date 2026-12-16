@@ -102,6 +102,7 @@ class SectionHeading(QWidget):
         if subtitle:
             s = QLabel(subtitle)
             s.setObjectName("sectionSubtitle")
+            s.setWordWrap(True)  # never let subtitle length set the window's minimum width
             v.addWidget(s)
 
 
