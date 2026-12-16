@@ -7,6 +7,10 @@ import pytest
 
 from aiwm.services import starter_kit as sk
 
+# The real kit is the maintainer's private folder (gitignored, not in the public repo).
+REPO_KIT = Path(__file__).resolve().parents[1] / "ai-agent-starter-kit"
+needs_repo_kit = pytest.mark.skipif(not (REPO_KIT / "CLAUDE.md").is_file(), reason="private starter kit not present")
+
 
 def _make_kit(root: Path) -> Path:
     kit = root / "kit"
@@ -81,6 +85,7 @@ def test_missing_project_raises(tmp_path: Path) -> None:
         sk.apply(tmp_path / "no-such-project", kit)
 
 
+@needs_repo_kit
 def test_repo_kit_is_found_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     from aiwm import paths
     monkeypatch.delenv("AIWM_STARTER_KIT", raising=False)
@@ -123,6 +128,7 @@ def test_new_project_notice_fires_only_for_projects_appearing_after_baseline(tmp
     assert len(notices) == 1
 
 
+@needs_repo_kit
 def test_real_kit_applies_to_a_fresh_folder(tmp_path: Path) -> None:
     from aiwm import paths
     project = tmp_path / "new-project"
