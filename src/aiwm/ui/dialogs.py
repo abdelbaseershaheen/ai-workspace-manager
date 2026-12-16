@@ -1,0 +1,117 @@
+"""Settings dialog. Layout only: values are read and written by the caller (see ``values()``)."""
+from __future__ import annotations
+
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QLabel, QSpinBox,
+                               QVBoxLayout)
+
+RESTORE_LABELS = {"off": "Do nothing", "ask": "Ask me (open recovery center)", "interrupted": "Restore interrupted sessions",
+                  "all": "Restore the whole previous workspace"}
+TERMINAL_LABELS = {"wt": "Windows Terminal", "console": "Plain console window"}
+MIN_WIDTH = 460
+NOTE_STYLE = "color: gray"
+
+
+def _hooks_text(hooks_info: dict) -> str:
+    """One readable line about the Claude Code hooks, never a raw dump."""
+    if hooks_info.get("runtime_current") and not hooks_info.get("missing_events"):
+        return "Installed and up to date."
+    missing = len(hooks_info.get("missing_events") or [])
+    if missing:
+        return f"<span style='color:#c33'>{missing} hook event(s) missing. Run the hook install from the CLI.</span>"
+    return "<span style='color:#c33'>Not up to date. Run the hook redeploy from the CLI.</span>"
+
+
+class SettingsDialog(QDialog):
+    """Grouped settings: General, After an abnormal shutdown, Notifications, Claude Code hooks."""
+
+    def __init__(self, current: dict, startup_enabled: bool, hooks_info: dict, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Settings")
+        self.setMinimumWidth(MIN_WIDTH)
+
+        self.theme = QComboBox()
+        self.theme.addItems(["system", "light", "dark"])
+        self.theme.setCurrentText(current["theme"])
+        self.heartbeat = QSpinBox()
+        self.heartbeat.setRange(5, 300)
+        self.heartbeat.setSuffix(" s")
+        self.heartbeat.setValue(current["heartbeat_s"])
+        self.terminal = QComboBox()
+        for key, label in TERMINAL_LABELS.items():
+            self.terminal.addItem(label, key)
+        self.terminal.setCurrentIndex(list(TERMINAL_LABELS).index(current["terminal"]))
+        self.startup = QCheckBox("Start with Windows, minimized to the tray")
+        self.startup.setChecked(startup_enabled)
+
+        general = QGroupBox("General")
+        gf = QFormLayout(general)
+        gf.addRow("Theme", self.theme)
+        gf.addRow("Heartbeat interval", self.heartbeat)
+        gf.addRow("Terminal for restored sessions", self.terminal)
+        gf.addRow("", self.startup)
+
+        self.restore = QComboBox()
+        for key, label in RESTORE_LABELS.items():
+            self.restore.addItem(label, key)
+        self.restore.setCurrentIndex(list(RESTORE_LABELS).index(current["startup_restore"]))
+        self.confirm = QCheckBox("Ask before opening several restored windows")
+        self.confirm.setChecked(current["confirm_restore"])
+        restore_box = QGroupBox("After an abnormal shutdown")
+        rf = QFormLayout(restore_box)
+        rf.addRow("When Claude sessions were open", self.restore)
+        rf.addRow("", self.confirm)
+        rf.addRow("", QLabel("<span style='color:gray'>Restoring never re-runs an interrupted command or approves a new action.</span>"))
+
+        self.n_enabled = QCheckBox("Show notifications")
+        self.n_enabled.setChecked(current["notify_enabled"])
+        self.n_waiting = QCheckBox("Claude needs approval or input")
+        self.n_waiting.setChecked(current["notify_waiting"])
+        self.n_lost = QCheckBox("A session ended without a normal exit")
+        self.n_lost.setChecked(current["notify_lost"])
+        self.n_finished = QCheckBox("Claude finished a response")
+        self.n_finished.setChecked(current["notify_finished"])
+        notify_box = QGroupBox("Notifications")
+        nv = QVBoxLayout(notify_box)
+        nv.addWidget(self.n_enabled)
+        for sub in (self.n_waiting, self.n_lost, self.n_finished):
+            sub.setContentsMargins(22, 0, 0, 0)  # indent under the master switch
+            nv.addWidget(sub)
+        self.n_enabled.toggled.connect(self._sync_notify_enabled)
+        self._sync_notify_enabled(self.n_enabled.isChecked())
+
+        hooks_box = QGroupBox("Claude Code hooks")
+        hv = QVBoxLayout(hooks_box)
+        hv.addWidget(QLabel(_hooks_text(hooks_info)))
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+
+        for widget, name in ((self.theme, "Theme"), (self.heartbeat, "Heartbeat interval"), (self.terminal, "Terminal for restored sessions"),
+                             (self.startup, "Start with Windows"), (self.restore, "When Claude sessions were open"),
+                             (self.confirm, "Ask before opening several restored windows"), (self.n_enabled, "Show notifications"),
+                             (self.n_waiting, "Notify when Claude needs approval or input"), (self.n_lost, "Notify when a session ended without a normal exit"),
+                             (self.n_finished, "Notify when Claude finished a response")):
+            widget.setAccessibleName(name)
+
+        root = QVBoxLayout(self)
+        root.setSpacing(12)
+        for box in (general, restore_box, notify_box, hooks_box):
+            root.addWidget(box)
+        root.addWidget(buttons)
+
+    def _sync_notify_enabled(self, on: bool) -> None:
+        """The sub-options only apply when notifications are on."""
+        for sub in (self.n_waiting, self.n_lost, self.n_finished):
+            sub.setEnabled(on)
+
+    def values(self) -> dict:
+        """Setting values in the keys ``services.settings`` uses."""
+        return {"theme": self.theme.currentText(), "heartbeat_s": self.heartbeat.value(), "startup_restore": self.restore.currentData(),
+                "confirm_restore": self.confirm.isChecked(), "terminal": self.terminal.currentData(),
+                "notify_enabled": self.n_enabled.isChecked(), "notify_waiting": self.n_waiting.isChecked(),
+                "notify_lost": self.n_lost.isChecked(), "notify_finished": self.n_finished.isChecked()}
+
+    def startup_wanted(self) -> bool:
+        """Whether the user wants the app to start with Windows."""
+        return self.startup.isChecked()

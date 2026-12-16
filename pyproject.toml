@@ -1,0 +1,40 @@
+[project]
+name = "aiwm"
+version = "0.1.0"
+description = "AI Workspace Manager — persistent, recoverable Claude Code sessions on Windows"
+requires-python = ">=3.12"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Abdelbaseer Shaheen", email = "abdelbaseershaheen4553@gmail.com" }]
+maintainers = [{ name = "Abdelbaseer Shaheen", email = "abdelbaseershaheen4553@gmail.com" }]
+keywords = ["claude-code", "session-manager", "windows", "recovery", "pyside6"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Win32 (MS Windows)",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+]
+dependencies = []            # core + collector are stdlib-only by design
+
+[project.optional-dependencies]
+ui = ["PySide6-Essentials>=6.8"]
+dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/abdelbaseershaheen/ai-workspace-manager"
+Issues = "https://github.com/abdelbaseershaheen/ai-workspace-manager/issues"
+
+[project.scripts]
+aiwm = "aiwm.cli:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.package-data]
+"aiwm.persistence" = ["migrations/*.sql"]
