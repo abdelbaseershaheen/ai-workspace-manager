@@ -1,8 +1,10 @@
 """Settings dialog. Layout only: values are read and written by the caller (see ``values()``)."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QLabel, QSpinBox,
-                               QVBoxLayout)
+from collections.abc import Callable
+
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
+                               QPushButton, QSpinBox, QVBoxLayout)
 
 RESTORE_LABELS = {"off": "Do nothing", "ask": "Ask me (open recovery center)", "interrupted": "Restore interrupted sessions",
                   "all": "Restore the whole previous workspace"}
@@ -13,18 +15,23 @@ NOTE_STYLE = "color: gray"
 
 def _hooks_text(hooks_info: dict) -> str:
     """One readable line about the Claude Code hooks, never a raw dump."""
+    if not hooks_info.get("installed_events"):
+        return "<span style='color:#c33'>Not installed: sessions are not being tracked. Use Install below.</span>"
     if hooks_info.get("runtime_current") and not hooks_info.get("missing_events"):
         return "Installed and up to date."
     missing = len(hooks_info.get("missing_events") or [])
     if missing:
-        return f"<span style='color:#c33'>{missing} hook event(s) missing. Run the hook install from the CLI.</span>"
-    return "<span style='color:#c33'>Not up to date. Run the hook redeploy from the CLI.</span>"
+        return f"<span style='color:#c33'>{missing} hook event(s) missing. Use Install / update below.</span>"
+    return "<span style='color:#c33'>Not up to date. Use Install / update below.</span>"
 
 
 class SettingsDialog(QDialog):
     """Grouped settings: General, After an abnormal shutdown, Notifications, Claude Code hooks."""
 
-    def __init__(self, current: dict, startup_enabled: bool, hooks_info: dict, parent=None) -> None:
+    def __init__(self, current: dict, startup_enabled: bool, hooks_info: dict, parent=None,
+                 hooks_action: Callable[[str], dict | None] | None = None) -> None:
+        """``hooks_action("install"|"uninstall")`` is supplied by the caller; it confirms with the
+        user, performs the change, and returns the new hook status (None if cancelled)."""
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(MIN_WIDTH)
@@ -81,7 +88,17 @@ class SettingsDialog(QDialog):
 
         hooks_box = QGroupBox("Claude Code hooks")
         hv = QVBoxLayout(hooks_box)
-        hv.addWidget(QLabel(_hooks_text(hooks_info)))
+        self.hooks_label = QLabel(_hooks_text(hooks_info))
+        self.hooks_label.setWordWrap(True)
+        hv.addWidget(self.hooks_label)
+        if hooks_action is not None:
+            row = QHBoxLayout()
+            for text, action in (("Install / update…", "install"), ("Remove…", "uninstall")):
+                b = QPushButton(text)
+                b.clicked.connect(lambda _=False, a=action: self._run_hooks_action(hooks_action, a))
+                row.addWidget(b)
+            row.addStretch(1)
+            hv.addLayout(row)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
@@ -99,6 +116,12 @@ class SettingsDialog(QDialog):
         for box in (general, restore_box, notify_box, hooks_box):
             root.addWidget(box)
         root.addWidget(buttons)
+
+    def _run_hooks_action(self, hooks_action: Callable[[str], dict | None], action: str) -> None:
+        """Delegate to the caller and refresh the status line."""
+        info = hooks_action(action)
+        if info is not None:
+            self.hooks_label.setText(_hooks_text(info))
 
     def _sync_notify_enabled(self, on: bool) -> None:
         """The sub-options only apply when notifications are on."""

@@ -117,3 +117,28 @@ def test_quick_wins_names_empty_states_and_shortcuts(env, qapp):
     assert EMPTY_PROJECTS_HTML.startswith("<b>No projects yet.")
     keys = {sc.key().toString() for sc in w._shortcuts}
     assert {QKeySequence("Ctrl+,").toString(), QKeySequence("Ctrl+R").toString(), QKeySequence("Ctrl+N").toString(), "F5"} <= keys
+
+
+def test_settings_hook_buttons_install_and_remove_with_confirmation(env, qapp, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from aiwm.adapters.claude import hooks_config
+    from aiwm.paths import db_path
+    from aiwm.persistence.db import open_db
+    from aiwm.ui.app import MainWindow
+    from aiwm.ui.dialogs import SettingsDialog
+    from aiwm.services import settings as S
+    conn = open_db(db_path())
+    w = MainWindow(conn, "test-instance")
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
+    assert w.hooks_action("install") is None                       # cancelled: nothing written
+    assert not hooks_config.settings_path().exists()
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    dlg = SettingsDialog(S.all_settings(conn), False, hooks_config.status(), w, hooks_action=w.hooks_action)
+    assert "Not installed" in dlg.hooks_label.text()
+    dlg._run_hooks_action(w.hooks_action, "install")
+    assert len(hooks_config.status()["installed_events"]) == len(hooks_config.EVENTS)
+    assert "up to date" in dlg.hooks_label.text()
+    dlg._run_hooks_action(w.hooks_action, "uninstall")
+    assert not hooks_config.status()["installed_events"]

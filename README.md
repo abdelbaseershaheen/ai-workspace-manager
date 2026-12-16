@@ -56,6 +56,18 @@ Design details: [docs/PHASE0_ANALYSIS.md](docs/PHASE0_ANALYSIS.md),
 - [Claude Code](https://code.claude.com) on `PATH`
 - Windows Terminal (recommended; falls back to a console window)
 
+## Download (no Python needed)
+
+1. Download `AIWorkspaceManager.exe` from the
+   [latest release](https://github.com/abdelbaseershaheen/ai-workspace-manager/releases/latest)
+   and put it in a permanent folder, for example `%LOCALAPPDATA%\Programs\AIWorkspaceManager\`.
+   The Claude Code hooks point at this file, so don't move it afterwards (if you do,
+   reinstall the hooks).
+2. Run it. The build isn't code-signed yet, so Windows SmartScreen may warn you: choose
+   **More info → Run anyway**. You can check the SHA-256 against the one in the release notes.
+3. Open **Settings → Claude Code hooks → Install / update…** to start tracking sessions.
+   Sessions that are already running are tracked from their next event.
+
 ## Install from source
 
 ```powershell
@@ -83,6 +95,9 @@ Build a single `.exe` (optional): `pip install pyinstaller`, then `python packag
 | `aiwm backup` | consistent database backup |
 
 ### Uninstall
+
+In the app, untick **Settings → Start with Windows**, then click **Settings → Claude Code hooks →
+Remove…**. From source, run:
 
 ```powershell
 aiwm startup disable

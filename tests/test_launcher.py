@@ -59,3 +59,18 @@ def test_frozen_starter_kit_comes_from_the_bundle(monkeypatch: pytest.MonkeyPatc
     monkeypatch.delenv("AIWM_STARTER_KIT", raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
     assert paths.starter_kit_dir() == tmp_path / "ai-agent-starter-kit"
+
+
+def test_release_build_can_exclude_the_starter_kit() -> None:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("build_exe", Path(__file__).resolve().parents[1] / "packaging" / "build_exe.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert not any("ai-agent-starter-kit" in a for a in mod.build_command(include_kit=False))
+
+
+def test_frozen_startup_command_runs_the_exe_minimized(monkeypatch: pytest.MonkeyPatch) -> None:
+    from aiwm.platform import startup
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", r"C:\Apps\AIWorkspaceManager.exe")
+    assert startup.launch_command() == '"C:\\Apps\\AIWorkspaceManager.exe" --minimized'

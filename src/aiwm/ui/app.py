@@ -756,7 +756,8 @@ class MainWindow(QMainWindow):
     settings_changed = Signal()
 
     def open_settings(self) -> None:
-        dlg = SettingsDialog(S.all_settings(self.conn), startup.status() is not None, hooks_config.status(), self)
+        dlg = SettingsDialog(S.all_settings(self.conn), startup.status() is not None, hooks_config.status(), self,
+                             hooks_action=self.hooks_action)
         if dlg.exec() != SettingsDialog.Accepted:
             return
         try:
@@ -770,6 +771,32 @@ class MainWindow(QMainWindow):
         except Exception as e:
             QMessageBox.warning(self, "Settings", str(e))
         self.settings_changed.emit()
+
+    def hooks_action(self, action: str) -> dict | None:
+        """Install or remove this app's Claude Code hooks after explicit confirmation.
+
+        Changes the user's global ``~/.claude/settings.json`` (hook entries only; a backup is made
+        first). Returns the new hook status, or None if the user cancelled.
+        """
+        path = hooks_config.settings_path()
+        if action == "install":
+            msg = (f"Add this app's hook entries to\n{path}?\n\nOnly the \"hooks\" section changes; your other settings are "
+                   "kept and a backup is saved first. Hooks only record session activity; they never block or change Claude.")
+        else:
+            msg = f"Remove this app's hook entries from\n{path}?\n\nOther hooks and settings are left untouched. Tracking stops."
+        if QMessageBox.question(self, "Claude Code hooks", msg) != QMessageBox.Yes:
+            return None
+        try:
+            if action == "install":
+                backup = hooks_config.install()
+                QMessageBox.information(self, "Claude Code hooks", "Installed. New and resumed Claude sessions are now tracked."
+                                        + (f"\n\nBackup of the previous settings:\n{backup}" if backup else ""))
+            else:
+                hooks_config.uninstall()
+        except Exception as e:  # report, never crash the dialog
+            log_ui("hooks action failed: " + traceback.format_exc())
+            QMessageBox.warning(self, "Claude Code hooks", f"{action} failed: {e}")
+        return hooks_config.status()
 
     def closeEvent(self, ev) -> None:  # close = hide to tray; Quit (tray menu) stops monitoring
         if not self.quitting and QSystemTrayIcon.isSystemTrayAvailable():

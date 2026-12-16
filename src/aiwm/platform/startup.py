@@ -14,7 +14,12 @@ VALUE = "AIWorkspaceManager"
 
 
 def launch_command(src_dir: Path | None = None) -> str:
-    """Command line that starts the tray app minimized, without a console window."""
+    """Command line that starts the tray app minimized, without a console window.
+
+    The packaged exe is windowed and starts the UI itself, so it only needs ``--minimized``.
+    """
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}" --minimized'
     src = src_dir or Path(__file__).resolve().parents[2]
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe") if exe.with_name("pythonw.exe").exists() else exe
