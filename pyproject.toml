@@ -1,6 +1,6 @@
 [project]
 name = "aiwm"
-version = "0.1.1"
+version = "0.1.2"
 description = "AI Workspace Manager — persistent, recoverable Claude Code sessions on Windows"
 requires-python = ">=3.12"
 readme = "README.md"
