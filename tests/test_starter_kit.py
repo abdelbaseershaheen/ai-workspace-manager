@@ -138,7 +138,8 @@ class _Stub:
         self.notices.append((title, text, kw.get("target")))
 
 
-def test_missing_kit_is_announced_once_with_a_locate_action(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_kit_is_announced_once_with_a_locate_action(env: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Uses the env fixture: the skipped check is logged, and that log must not be the real one."""
     from aiwm.ui import app as ui_app
 
     rows = [_Row(str(tmp_path / "old"))]
