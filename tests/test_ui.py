@@ -205,3 +205,72 @@ def test_closing_the_window_hides_to_tray_and_says_so_once(env, qapp, monkeypatc
     App._on_hidden_to_tray(fake)
     App._on_hidden_to_tray(fake)
     assert messages == ["AI Workspace Manager is still running"]   # once, persisted
+
+
+def _kit(root):
+    kit = root / "my-kit"
+    kit.mkdir()
+    (kit / "CLAUDE.md").write_text("# rules", encoding="utf-8")
+    return kit
+
+
+def test_apply_without_a_kit_offers_to_locate_it_and_remembers(env, qapp, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+
+    from aiwm.paths import db_path
+    from aiwm.persistence.db import open_db
+    from aiwm.services import settings as S
+    from aiwm.ui.app import MainWindow
+    monkeypatch.setenv("AIWM_STARTER_KIT", "")  # no env override: the setting decides
+    conn = open_db(db_path())
+    project = tmp_path / "proj"
+    project.mkdir()
+    from aiwm.services import manage as M
+    M.add_project(conn, str(project))
+    S.set_value(conn, "starter_kit_dir", str(tmp_path / "nowhere"))
+    w = MainWindow(conn, "test-instance")
+    w.refresh()
+    w.projects.selectRow(0)
+    kit = _kit(tmp_path)
+    asked: list[str] = []
+    monkeypatch.setattr(w, "_ask_yes", lambda text: asked.append(text) or True)
+    picks = iter([str(tmp_path), str(kit)])            # first a wrong folder, then the kit
+    monkeypatch.setattr(w, "_pick_folder", lambda _title: next(picks))
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    w._apply_golden_rules()
+    assert "nowhere" in asked[0]                         # told where it looked
+    assert "does not contain a CLAUDE.md" in asked[1]    # wrong folder rejected, asked again
+    assert S.get(conn, "starter_kit_dir") == str(kit)    # remembered
+    assert (project / "CLAUDE.md").read_text(encoding="utf-8") == "# rules"
+
+
+def test_cancelling_locate_changes_nothing(env, qapp, monkeypatch, tmp_path):
+    from aiwm.paths import db_path
+    from aiwm.persistence.db import open_db
+    from aiwm.services import settings as S
+    from aiwm.ui.app import MainWindow
+    conn = open_db(db_path())
+    w = MainWindow(conn, "test-instance")
+    monkeypatch.setattr(w, "_ask_yes", lambda text: False)
+    monkeypatch.setattr(w, "_pick_folder", lambda _t: pytest.fail("no picker after No"))
+    assert w.locate_kit("missing") is None
+    assert S.get(conn, "starter_kit_dir") == ""
+
+
+def test_settings_dialog_shows_and_returns_the_kit_folder(env, qapp, tmp_path):
+    from aiwm.adapters.claude import hooks_config
+    from aiwm.paths import db_path
+    from aiwm.persistence.db import open_db
+    from aiwm.services import settings as S
+    from aiwm.ui.dialogs import SettingsDialog
+    conn = open_db(db_path())
+    dlg = SettingsDialog(S.all_settings(conn), False, hooks_config.status())
+    dlg.kit_dir.setText(str(tmp_path / "nowhere"))
+    assert "No starter kit found" in dlg.kit_label.text()
+    kit = _kit(tmp_path)
+    dlg.kit_dir.setText(str(kit))
+    assert "Using:" in dlg.kit_label.text()
+    assert dlg.values()["starter_kit_dir"] == str(kit)
+    S.set_value(conn, "starter_kit_dir", dlg.values()["starter_kit_dir"])
+    with pytest.raises(S.SettingsError):
+        S.set_value(conn, "starter_kit_dir", 5)

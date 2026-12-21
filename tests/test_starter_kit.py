@@ -109,23 +109,63 @@ def test_new_project_notice_fires_only_for_projects_appearing_after_baseline(tmp
     rows = [_Row(str(old))]
     notices: list[str] = []
 
-    class Stub:
-        conn = None
-        _known_project_paths = None
-
-        def _notify(self, title: str, text: str, **_kw) -> None:
-            notices.append(text)
-
-    stub = Stub()
+    stub = _Stub(kit, notices)
     monkeypatch.setattr(ui_app.Q, "projects", lambda _conn: rows)
-    monkeypatch.setattr(ui_app.paths, "starter_kit_dir", lambda: kit)
     ui_app.App._announce_new_projects(stub)  # first tick: baseline, no notice
     assert notices == []
     rows.append(_Row(str(fresh)))
     ui_app.App._announce_new_projects(stub)
-    assert len(notices) == 1 and "fresh" in notices[0]
+    assert len(notices) == 1 and "fresh" in notices[0][1]
+    assert notices[0][2] == f"project:{fresh}"  # clicking it opens that project
     ui_app.App._announce_new_projects(stub)  # already announced
     assert len(notices) == 1
+
+
+class _Stub:
+    """Just enough of App for _announce_new_projects."""
+
+    conn = None
+
+    def __init__(self, kit: Path, notices: list) -> None:
+        self.kit, self.notices = kit, notices
+        self._known_project_paths = None
+        self._kit_warned = False
+
+    def _kit_dir(self) -> Path:
+        return self.kit
+
+    def _notify(self, title: str, text: str, **kw) -> None:
+        self.notices.append((title, text, kw.get("target")))
+
+
+def test_missing_kit_is_announced_once_with_a_locate_action(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from aiwm.ui import app as ui_app
+
+    rows = [_Row(str(tmp_path / "old"))]
+    notices: list = []
+    stub = _Stub(tmp_path / "no-kit-here", notices)
+    monkeypatch.setattr(ui_app.Q, "projects", lambda _conn: rows)
+    ui_app.App._announce_new_projects(stub)
+    rows += [_Row(str(tmp_path / "a")), _Row(str(tmp_path / "b"))]
+    ui_app.App._announce_new_projects(stub)
+    rows.append(_Row(str(tmp_path / "c")))
+    ui_app.App._announce_new_projects(stub)
+    assert len(notices) == 1                       # told once, not once per project
+    title, text, target = notices[0]
+    assert title == "Starter kit not found" and "locate" in text and target == "kit"
+
+
+def test_configured_kit_folder_is_used_and_env_still_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from aiwm import paths
+    monkeypatch.delenv("AIWM_STARTER_KIT", raising=False)
+    assert paths.starter_kit_dir(str(tmp_path)) == tmp_path
+    monkeypatch.setenv("AIWM_STARTER_KIT", str(tmp_path / "env"))
+    assert paths.starter_kit_dir(str(tmp_path)) == tmp_path / "env"
+
+
+def test_is_kit_needs_claude_md(tmp_path: Path) -> None:
+    assert not sk.is_kit(tmp_path)
+    assert sk.is_kit(_make_kit(tmp_path))
 
 
 @needs_repo_kit

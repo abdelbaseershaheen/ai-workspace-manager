@@ -18,6 +18,7 @@ DEFAULTS: dict[str, Any] = {
     "theme": "system",           # system | light | dark
     "terminal": "wt",            # wt | console
     "close_hint_shown": False,   # the "still running in the tray" notice was shown once
+    "starter_kit_dir": "",       # golden-rules starter kit folder; "" = automatic (bundled or repo kit)
 }
 _CHOICES = {"startup_restore": {"off", "ask", "interrupted", "all"}, "theme": {"system", "light", "dark"}, "terminal": {"wt", "console"}}
 _RANGES = {"heartbeat_s": (5, 300)}
@@ -40,6 +41,8 @@ def validate(key: str, value: Any) -> Any:
         lo, hi = _RANGES.get(key, (None, None))
         if lo is not None and not lo <= value <= hi:
             raise SettingsError(f"{key} must be between {lo} and {hi}")
+    elif isinstance(d, str) and not isinstance(value, str):
+        raise SettingsError(f"{key} must be text")
     elif key in _CHOICES and value not in _CHOICES[key]:
         raise SettingsError(f"{key} must be one of {sorted(_CHOICES[key])}")
     return value
