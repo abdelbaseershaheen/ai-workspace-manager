@@ -1,16 +1,31 @@
 """Settings dialog. Layout only: values are read and written by the caller (see ``values()``)."""
 from __future__ import annotations
 
+import html
 from collections.abc import Callable
+from pathlib import Path
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-                               QPushButton, QSpinBox, QVBoxLayout)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
+                               QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout)
+
+from .. import paths
+from ..services.starter_kit import is_kit
 
 RESTORE_LABELS = {"off": "Do nothing", "ask": "Ask me (open recovery center)", "interrupted": "Restore interrupted sessions",
                   "all": "Restore the whole previous workspace"}
 TERMINAL_LABELS = {"wt": "Windows Terminal", "console": "Plain console window"}
 MIN_WIDTH = 460
 NOTE_STYLE = "color: gray"
+
+
+def _kit_text(configured: str) -> str:
+    """Which starter kit folder will be used, and whether it is there."""
+    kit = paths.starter_kit_dir(configured)
+    shown = html.escape(str(kit)).replace("\\", "\\\u200b").replace("/", "/\u200b")  # let a long path wrap at separators
+    if is_kit(kit):
+        return f"Using: {shown}"
+    return (f"<span style='color:#c33'>No starter kit found at {shown}. Choose the folder that contains your kit's "
+            "CLAUDE.md, or golden rules cannot be applied.</span>")
 
 
 def _hooks_text(hooks_info: dict) -> str:
@@ -26,7 +41,7 @@ def _hooks_text(hooks_info: dict) -> str:
 
 
 class SettingsDialog(QDialog):
-    """Grouped settings: General, After an abnormal shutdown, Notifications, Claude Code hooks."""
+    """Grouped settings: General, After an abnormal shutdown, Notifications, Golden rules, Claude Code hooks."""
 
     def __init__(self, current: dict, startup_enabled: bool, hooks_info: dict, parent=None,
                  hooks_action: Callable[[str], dict | None] | None = None) -> None:
@@ -86,6 +101,21 @@ class SettingsDialog(QDialog):
         self.n_enabled.toggled.connect(self._sync_notify_enabled)
         self._sync_notify_enabled(self.n_enabled.isChecked())
 
+        self.kit_dir = QLineEdit(current["starter_kit_dir"])
+        self.kit_dir.setPlaceholderText("Automatic (the kit shipped with the app)")
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self._browse_kit)
+        self.kit_label = QLabel(_kit_text(self.kit_dir.text()))
+        self.kit_label.setWordWrap(True)
+        self.kit_dir.textChanged.connect(lambda t: self.kit_label.setText(_kit_text(t)))
+        kit_box = QGroupBox("Golden rules (starter kit)")
+        kv = QVBoxLayout(kit_box)
+        kit_row = QHBoxLayout()
+        kit_row.addWidget(self.kit_dir, 1)
+        kit_row.addWidget(browse)
+        kv.addLayout(kit_row)
+        kv.addWidget(self.kit_label)
+
         hooks_box = QGroupBox("Claude Code hooks")
         hv = QVBoxLayout(hooks_box)
         self.hooks_label = QLabel(_hooks_text(hooks_info))
@@ -108,12 +138,12 @@ class SettingsDialog(QDialog):
                              (self.startup, "Start with Windows"), (self.restore, "When Claude sessions were open"),
                              (self.confirm, "Ask before opening several restored windows"), (self.n_enabled, "Show notifications"),
                              (self.n_waiting, "Notify when Claude needs approval or input"), (self.n_lost, "Notify when a session ended without a normal exit"),
-                             (self.n_finished, "Notify when Claude finished a response")):
+                             (self.n_finished, "Notify when Claude finished a response"), (self.kit_dir, "Starter kit folder")):
             widget.setAccessibleName(name)
 
         root = QVBoxLayout(self)
         root.setSpacing(12)
-        for box in (general, restore_box, notify_box, hooks_box):
+        for box in (general, restore_box, notify_box, kit_box, hooks_box):
             root.addWidget(box)
         root.addWidget(buttons)
 
@@ -122,6 +152,13 @@ class SettingsDialog(QDialog):
         info = hooks_action(action)
         if info is not None:
             self.hooks_label.setText(_hooks_text(info))
+
+    def _browse_kit(self) -> None:
+        """Pick the starter kit folder."""
+        start = self.kit_dir.text().strip() or str(Path.home())
+        folder = QFileDialog.getExistingDirectory(self, "Starter kit folder", start)
+        if folder:
+            self.kit_dir.setText(str(Path(folder)))
 
     def _sync_notify_enabled(self, on: bool) -> None:
         """The sub-options only apply when notifications are on."""
@@ -133,7 +170,8 @@ class SettingsDialog(QDialog):
         return {"theme": self.theme.currentText(), "heartbeat_s": self.heartbeat.value(), "startup_restore": self.restore.currentData(),
                 "confirm_restore": self.confirm.isChecked(), "terminal": self.terminal.currentData(),
                 "notify_enabled": self.n_enabled.isChecked(), "notify_waiting": self.n_waiting.isChecked(),
-                "notify_lost": self.n_lost.isChecked(), "notify_finished": self.n_finished.isChecked()}
+                "notify_lost": self.n_lost.isChecked(), "notify_finished": self.n_finished.isChecked(),
+                "starter_kit_dir": self.kit_dir.text().strip()}
 
     def startup_wanted(self) -> bool:
         """Whether the user wants the app to start with Windows."""

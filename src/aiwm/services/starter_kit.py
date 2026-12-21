@@ -33,6 +33,11 @@ class ApplyReport:
     skipped: list[str] = field(default_factory=list)
 
 
+def is_kit(kit_dir: Path) -> bool:
+    """Whether ``kit_dir`` looks like a starter kit (it has the kit's CLAUDE.md)."""
+    return (kit_dir / "CLAUDE.md").is_file()
+
+
 def plan(kit_dir: Path) -> list[KitFile]:
     """List the kit's project files with their target names.
 

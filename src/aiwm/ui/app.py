@@ -200,6 +200,11 @@ def fill_table(table: QTableWidget, rows: list[list], keys: list, checkable: boo
     table.setUpdatesEnabled(True)
 
 
+def kit_dir(conn) -> Path:
+    """The starter kit folder: the one chosen in Settings, or the automatic default."""
+    return paths.starter_kit_dir(S.get(conn, "starter_kit_dir"))
+
+
 def selected_keys(table: QTableWidget) -> list:
     sm = table.selectionModel()
     if sm is None:
@@ -659,6 +664,52 @@ class MainWindow(QMainWindow):
                 return
         self.show_all.setChecked(True)
 
+    def locate_kit(self, reason: str) -> Path | None:
+        """Tell the user the starter kit is missing and let them pick its folder.
+
+        The chosen folder must contain the kit's CLAUDE.md; it is saved as the ``starter_kit_dir``
+        setting so the question is not asked again.
+
+        Args:
+            reason: first line of the message (what was not found, where).
+        Returns:
+            The kit folder, or None if the user cancelled.
+        """
+        if not self._ask_yes(f"{reason}\n\nGolden rules come from your starter kit folder (the one with its CLAUDE.md). "
+                             "Do you want to locate it now?"):
+            return None
+        while True:
+            folder = self._pick_folder("Select your starter kit folder")
+            if not folder:
+                return None
+            kit = Path(folder)
+            if SK.is_kit(kit):
+                S.set_value(self.conn, "starter_kit_dir", str(kit))
+                self.status_line.setText(f"starter kit set to {kit}")
+                return kit
+            if not self._ask_yes(f"{kit}\ndoes not contain a CLAUDE.md, so it is not a starter kit. Choose another folder?"):
+                return None
+
+    def _ask_yes(self, text: str) -> bool:
+        """Yes/No question about the starter kit (separate so tests can answer it)."""
+        return QMessageBox.question(self, "Starter kit not found", text) == QMessageBox.Yes
+
+    def _pick_folder(self, title: str) -> str:
+        """Folder picker (separate so tests can replace it)."""
+        return QFileDialog.getExistingDirectory(self, title, str(Path.home()))
+
+    def select_project(self, path: str) -> None:
+        """Show the Projects page with this project selected (used by notification clicks)."""
+        self.tabs.setCurrentIndex(2)
+        row = self.conn.execute("SELECT id FROM projects WHERE path=?", (path,)).fetchone()
+        if row is None:
+            return
+        for i in range(self.projects.rowCount()):
+            if self.projects.item(i, 0).data(Qt.UserRole) == row[0]:
+                self.projects.clearSelection()
+                self.projects.selectRow(i)
+                return
+
     # ---------------------------------------------------------------- project actions
     def _add_project(self) -> None:
         d = QFileDialog.getExistingDirectory(self, "Choose project folder")
@@ -698,7 +749,12 @@ class MainWindow(QMainWindow):
             return
         name, path = row[0], row[1]
         try:
-            report = SK.apply(Path(path), paths.starter_kit_dir())
+            kit = kit_dir(self.conn)
+            if not SK.is_kit(kit):
+                kit = self.locate_kit(f"No starter kit was found at:\n{kit}")
+                if kit is None:
+                    return
+            report = SK.apply(Path(path), kit)
         except SK.StarterKitError as exc:
             QMessageBox.warning(self, "Golden rules", str(exc))
             return
@@ -837,6 +893,7 @@ class App(QObject):
         self._last_notify = 0.0
         self._notify_target: str | None = None
         self._known_project_paths: set[str] | None = None  # None until the first tick sets the baseline
+        self._kit_warned = False  # "starter kit not found" was already shown this run
         self._prev_activity: dict[str, str] = {}
         self._first_tick = True
 
@@ -904,8 +961,18 @@ class App(QObject):
         self.win.tabs.setCurrentIndex(self.win.recovery_tab)
         self.show()
 
+    def _kit_dir(self) -> Path:
+        return kit_dir(self.conn)
+
     def _on_message_clicked(self) -> None:
-        if self._notify_target == "recovery" or self._notify_target is None:
+        target = self._notify_target or "recovery"
+        if target == "kit":
+            self.show()
+            self.win.locate_kit(f"No starter kit was found at:\n{self._kit_dir()}")
+        elif target.startswith("project:"):
+            self.show()
+            self.win.select_project(target.removeprefix("project:"))
+        elif target == "recovery":
             self.show_recovery()
         else:
             self.show()
@@ -952,15 +1019,23 @@ class App(QObject):
         if self._known_project_paths is None:
             self._known_project_paths = current
             return
+        kit = self._kit_dir()
         for new in sorted(current - self._known_project_paths):
+            if not SK.is_kit(kit):
+                log_ui(f"golden-rules check skipped: no starter kit at {kit}")
+                if not self._kit_warned:  # say it once per run, not on every new project
+                    self._kit_warned = True
+                    self._notify("Starter kit not found", f"{Path(new).name} is new, but golden rules cannot be applied: "
+                                 "no starter kit found. Click to locate it.", force=True, target="kit")
+                break
             try:
-                missing = SK.missing(Path(new), paths.starter_kit_dir())
+                missing = SK.missing(Path(new), kit)
             except SK.StarterKitError as exc:
                 log_ui(f"golden-rules check skipped: {exc}")
                 break
             if missing:
-                self._notify("New project", f"{Path(new).name}: golden rules not applied yet (Projects tab > Apply golden rules).",
-                             target=None)
+                self._notify("New project", f"{Path(new).name}: golden rules not applied yet. Click, then Apply golden rules.",
+                             target=f"project:{new}")
         self._known_project_paths = current
 
     def _startup_recovery(self, st: dict, n_lost: int) -> None:

@@ -42,11 +42,20 @@ def normalize_path(p: str) -> str:
     return os.path.normcase(os.path.normpath(os.path.abspath(p)))
 
 
-def starter_kit_dir() -> Path:
-    """Golden-rules starter kit folder. Honours AIWM_STARTER_KIT; default is the kit shipped in this repo."""
+def starter_kit_dir(configured: str = "") -> Path:
+    """Golden-rules starter kit folder.
+
+    Args:
+        configured: the folder chosen in Settings ("" = automatic).
+    Returns:
+        In order of precedence: the AIWM_STARTER_KIT environment variable, the configured folder,
+        the kit bundled in a frozen build, or the kit next to the source tree. The folder may not exist.
+    """
     env = os.environ.get("AIWM_STARTER_KIT")
     if env:
         return Path(env)
+    if configured.strip():
+        return Path(configured.strip())
     bundle = getattr(sys, "_MEIPASS", None)  # PyInstaller one-file: data is unpacked under _MEIPASS
     if bundle:
         return Path(bundle) / "ai-agent-starter-kit"
